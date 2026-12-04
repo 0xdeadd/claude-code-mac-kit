@@ -20,6 +20,13 @@ old grant stops applying. After a few updates the Screen Recording list fills
 with dead entries named after version numbers, and screen capture or
 System Events AppleScript fails with "not allowed assistive access" again.
 
+Note (December 2026): recent releases run background sessions under a signed
+wrapper, `~/.local/share/claude/ClaudeCode.app`. A grant given to that app did
+work for me once the session was restarted, and it may survive updates where
+the per-version entries did not. I have not yet seen it go through an update.
+If it holds, mac-hands is still useful as one grant that every session and
+tool shares, but the breakage described above may already be fixed upstream.
+
 **Versions.** A running session keeps the version it started with. With
 background sessions (`claude agents`), sessions live for days, so they drift
 behind and the "Update installed, restart to update" line never goes away.
