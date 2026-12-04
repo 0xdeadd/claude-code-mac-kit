@@ -1,0 +1,9 @@
+[project]
+name = "mac-hands"
+version = "0.1.0"
+description = "Local helper that holds the Mac's Accessibility and Screen Recording grants so Claude Code sessions can see and click"
+requires-python = ">=3.11"
+dependencies = [
+  "pyobjc-framework-Quartz>=10",
+  "pyobjc-framework-ApplicationServices>=10",
+]

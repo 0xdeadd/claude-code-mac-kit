@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""cr: restart Claude Code background sessions onto the newest installed version.
+
+  cr                 list sessions and the version each one runs
+  cr all             restart every idle session that runs an old version
+  cr all --settle N  same, but leave alone any session used in the last N minutes
+                     (what the automatic run uses)
+  cr <id|name part>  restart that one session (even if it is current)
+  cr --wait <id>     wait until that session goes idle, then restart it
+                     (for a session restarting itself; run it detached)
+
+A restart is `claude stop <id>` then `claude --bg --resume <session id>` from
+the session's folder. The conversation, name and id are kept. Sessions in the
+middle of a turn (status busy) are never touched by `cr all`.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+LOG = os.path.expanduser("~/Library/Logs/cr.log")
+
+
+def sh(*cmd, cwd=None):
+    return subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+
+
+def current_version():
+    return sh("claude", "--version").stdout.split()[0]
+
+
+def sessions():
+    out = sh("claude", "agents", "--json").stdout
+    return [s for s in json.loads(out or "[]") if s.get("kind") == "background" or s.get("id")]
+
+
+def version_of(pid):
+    if not pid:
+        return None
+    for line in sh("lsof", "-p", str(pid), "-a", "-d", "txt", "-Fn").stdout.splitlines():
+        if "/claude/versions/" in line:
+            return line.rsplit("/", 1)[1]
+    return None
+
+
+def find(key):
+    hits = [s for s in sessions()
+            if s.get("id") == key or s.get("sessionId", "").startswith(key)
+            or key.lower() in s.get("name", "").lower()]
+    if len(hits) != 1:
+        sys.exit(f"'{key}' matches {len(hits)} sessions; use the 8-character id from `cr`")
+    return hits[0]
+
+
+def log(msg):
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}"
+    print(line, flush=True)
+    if sys.stdout.isatty() or not os.environ.get("CR_DETACHED"):
+        with open(LOG, "a") as f:
+            f.write(line + "\n")
+
+
+def restart(s):
+    sid, full, pid = s["id"], s["sessionId"], s.get("pid")
+    before = version_of(pid)
+    r = sh("claude", "stop", sid)
+    if r.returncode != 0:
+        log(f"{sid} stop failed: {(r.stderr or r.stdout).strip()[:200]}")
+        return False
+    for _ in range(40):  # wait for the old process to go away
+        if not pid or sh("kill", "-0", str(pid)).returncode != 0:
+            break
+        time.sleep(0.5)
+    r = sh("claude", "--bg", "--resume", full, cwd=s.get("cwd") or os.path.expanduser("~"))
+    if r.returncode != 0:
+        log(f"{sid} STOPPED BUT NOT RESUMED: {(r.stderr or r.stdout).strip()[:200]}"
+            f"  -> bring it back with: claude attach {sid}")
+        return False
+    after = None
+    for _ in range(20):
+        now = [x for x in sessions() if x.get("sessionId") == full]
+        if now and now[0].get("pid"):
+            after = version_of(now[0]["pid"])
+            if after:
+                break
+        time.sleep(1)
+    log(f"{sid} restarted {before} -> {after}  ({s.get('name', '')[:60]})")
+    return True
+
+
+def quiet_minutes(s):
+    """Minutes since the session's conversation file last changed."""
+    import glob
+    hits = glob.glob(os.path.expanduser(f"~/.claude/projects/*/{s['sessionId']}.jsonl"))
+    if not hits:
+        return 10 ** 6
+    return (time.time() - max(os.path.getmtime(h) for h in hits)) / 60
+
+
+def table():
+    cur = current_version()
+    print(f"installed: {cur}")
+    rows = []
+    for s in sessions():
+        v = version_of(s.get("pid"))
+        flag = "" if v in (cur, None) else "OLD"
+        rows.append((s.get("id", "-"), v or "-", s.get("status") or "-", flag, s.get("name", "")[:60]))
+    for r in rows:
+        print("%-9s %-8s %-5s %-3s %s" % r)
+    return cur
+
+
+def main(a):
+    if not a:
+        table()
+        return
+    if a[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    if a[0] == "all":
+        cur = current_version()
+        settle = int(a[a.index("--settle") + 1]) if "--settle" in a else 0
+        me = os.path.basename(os.environ.get("CLAUDE_JOB_DIR", ""))
+        for s in sessions():
+            v = version_of(s.get("pid"))
+            if not v or v == cur:
+                continue
+            if s.get("id") == me:
+                log(f"{s['id']} skipped: this is the session running cr (use cr --wait {me}, detached)")
+            elif s.get("status") != "idle":
+                log(f"{s['id']} skipped: {s.get('status')} ({s.get('name', '')[:50]})")
+            elif quiet_minutes(s) < settle:
+                log(f"{s['id']} skipped: active in the last {settle} min ({s.get('name', '')[:50]})")
+            else:
+                restart(s)
+        return
+    if a[0] == "--wait":
+        key = a[1]
+        deadline = time.time() + 3600
+        idle_seen = 0
+        while time.time() < deadline:
+            s = find(key)
+            idle_seen = idle_seen + 1 if s.get("status") == "idle" else 0
+            if idle_seen >= 3:  # idle on three checks in a row, 5 s apart
+                restart(s)
+                return
+            time.sleep(5)
+        log(f"{key} never went idle within an hour; not restarted")
+        return
+    restart(find(a[0]))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

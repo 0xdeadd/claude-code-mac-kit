@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""hands: command line for the mac-hands helper.
+
+  hands check                      are both grants on?
+  hands request                    ask macOS for the grants (shows the prompts)
+  hands shot [path]                screenshot of the main display, in screen points
+  hands click X Y [right] [N]      click (N = click count)
+  hands move X Y
+  hands drag X Y TOX TOY
+  hands scroll DY [X Y]            positive is up
+  hands type "text"
+  hands key cmd+shift+4            one key with modifiers
+  hands osa 'applescript'          run AppleScript with the helper's grants
+"""
+import json
+import os
+import sys
+import urllib.request
+
+URL = "http://127.0.0.1:%s/" % os.environ.get("MAC_HANDS_PORT", "8472")
+LABEL = "com.claude-code-mac-kit.hands"
+try:
+    TOKEN = open(os.path.expanduser("~/.config/mac-hands/token")).read().strip()
+except FileNotFoundError:
+    sys.exit("mac-hands is not installed (no token file). Run install.sh first.")
+
+
+def call(**body):
+    req = urllib.request.Request(URL, data=json.dumps(body).encode(), method="POST", headers={
+        "content-type": "application/json", "authorization": f"Bearer {TOKEN}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read())
+    except urllib.error.URLError as e:
+        return {"ok": False, "error": f"helper not reachable ({e.reason}); "
+                f"launchctl kickstart -k gui/$(id -u)/{LABEL}"}
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    cmd, a = argv[0], argv[1:]
+    if cmd in ("check", "request"):
+        out = call(action=cmd)
+    elif cmd == "shot":
+        out = call(action="screenshot", **({"path": os.path.abspath(a[0])} if a else {}))
+    elif cmd == "click":
+        body = {"x": a[0], "y": a[1]}
+        for extra in a[2:]:
+            if extra == "right":
+                body["button"] = "right"
+            else:
+                body["count"] = int(extra)
+        out = call(action="click", **body)
+    elif cmd == "move":
+        out = call(action="move", x=a[0], y=a[1])
+    elif cmd == "drag":
+        out = call(action="drag", x=a[0], y=a[1], to_x=a[2], to_y=a[3])
+    elif cmd == "scroll":
+        body = {"dy": int(a[0])}
+        if len(a) >= 3:
+            body.update(x=a[1], y=a[2])
+        out = call(action="scroll", **body)
+    elif cmd == "type":
+        out = call(action="type", text=a[0])
+    elif cmd == "key":
+        out = call(action="key", key=a[0])
+    elif cmd == "osa":
+        out = call(action="osascript", script=a[0])
+        if out.get("ok"):
+            if out["stdout"]:
+                print(out["stdout"])
+            if out["stderr"]:
+                print(out["stderr"], file=sys.stderr)
+            return out["code"]
+    else:
+        print(__doc__)
+        return 2
+    print(json.dumps(out))
+    return 0 if out.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
