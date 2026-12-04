@@ -1,10 +1,10 @@
 # claude-code-mac-kit
 
-Two small tools that make Claude Code on a Mac survive its own updates.
+Two small tools for running Claude Code on a Mac across its updates.
 
 1. **mac-hands**: lets any Claude Code session see and control the Mac
-   (screenshot, click, type, AppleScript) without the macOS permissions
-   breaking every time Claude Code updates.
+   (screenshot, click, type, AppleScript) through one macOS permission grant
+   that does not depend on Claude Code's own binary.
 2. **cr**: restarts background sessions onto the newest installed version,
    keeping each conversation, and can do it automatically.
 
@@ -12,24 +12,36 @@ Unofficial. Not affiliated with Anthropic. macOS only.
 
 ## The problem
 
-**Permissions.** Claude Code installs each release as a new binary at a new
-path (`~/.local/share/claude/versions/2.1.334`, then `2.1.335`, and so on).
-macOS privacy grants (Accessibility, Screen Recording, Full Disk Access) are
-tied to the program that asks, so each update looks like a new program and the
-old grant stops applying. After a few updates the Screen Recording list fills
-with dead entries named after version numbers, and screen capture or
-System Events AppleScript fails with "not allowed assistive access" again.
+**Permissions.** On my Mac, screen capture and System Events AppleScript kept
+failing from Claude Code sessions ("not allowed assistive access") after I had
+already granted the permissions, and I had to grant them again.
 
-Note (December 2026): recent releases run background sessions under a signed
-wrapper, `~/.local/share/claude/ClaudeCode.app`. A grant given to that app did
-work for me once the session was restarted, and it may survive updates where
-the per-version entries did not. I have not yet seen it go through an update.
-If it holds, mac-hands is still useful as one grant that every session and
-tool shares, but the breakage described above may already be fixed upstream.
+What I observed:
+
+- Claude Code installs each release at a new path
+  (`~/.local/share/claude/versions/2.1.334`, then `2.1.335`, and so on).
+- My Screen Recording list in System Settings had separate entries named
+  `2.1.281`, `2.1.316`, `2.1.325` and `2.1.334`.
+
+What I think is going on, not proven: macOS ties a privacy grant to the
+program that asks, so each release looked like a new program and the earlier
+grant stopped applying. I have not checked this against the TCC database.
+
+What points the other way: recent releases run background sessions under a
+signed wrapper, `~/.local/share/claude/ClaudeCode.app`. A grant I gave that
+app did work once the session was restarted, and it may well survive updates.
+I have not yet watched it go through one. So the breakage may already be
+fixed upstream, and some of what I hit may have been a session that simply
+needed a restart to pick up a new grant.
+
+mac-hands sidesteps the question: one grant, held by a file that never
+changes, shared by every session and tool.
 
 **Versions.** A running session keeps the version it started with. With
 background sessions (`claude agents`), sessions live for days, so they drift
 behind and the "Update installed, restart to update" line never goes away.
+This part I verified: sessions on 2.1.334 and 2.1.335 kept running after
+2.1.336 was installed.
 
 ## How it works
 
