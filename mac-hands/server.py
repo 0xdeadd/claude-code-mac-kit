@@ -1,7 +1,7 @@
 """mac-hands: sees and clicks the Mac on behalf of Claude Code sessions.
 
-Runs as a launchd agent from a binary that never moves, so the Accessibility
-and Screen Recording grants survive Claude Code updates. Listens on 127.0.0.1
+Runs as a launchd agent from a binary that never moves, so its Accessibility
+and Screen Recording grants do not depend on Claude Code's own binary. Listens on 127.0.0.1
 only and requires the bearer token in ~/.config/mac-hands/token.
 
 POST / with JSON {"action": "...", ...}. Coordinates are in screen points

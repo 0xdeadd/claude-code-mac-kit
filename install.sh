@@ -31,8 +31,8 @@ if [[ ! -s "$TOKEN_FILE" ]]; then
 fi
 chmod 600 "$TOKEN_FILE"
 
-# Stable binary. Copy only when missing: macOS ties the grants to this exact
-# file, so replacing it means granting the permissions again.
+# Stable binary. Copy only when missing: replacing the file is likely to mean
+# granting the permissions again (the grants appear to follow the file).
 if [[ ! -x "$STABLE_BIN" ]]; then
   cp "$(readlink -f "$(command -v uv)")" "$STABLE_BIN"
   chmod 755 "$STABLE_BIN"
